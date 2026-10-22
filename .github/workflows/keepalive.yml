@@ -3,7 +3,8 @@ name: keepalive
 
 on:
   schedule:
-    - cron: "0 6 */3 * *"
+    # Check daily; ping projects on a 6-day cycle.
+    - cron: "0 6 * * *"
   workflow_dispatch:
 
 jobs:
@@ -11,8 +12,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Ping Supabase projects
+      - name: Ping all Supabase projects
         env:
+          ALIENBUSTER_URL: ${{ secrets.ALIENBUSTER_URL }}
+          ALIENBUSTER_KEY: ${{ secrets.ALIENBUSTER_KEY }}
+          BATTLEROYALE_URL: ${{ secrets.BATTLEROYALE_URL }}
+          BATTLEROYALE_KEY: ${{ secrets.BATTLEROYALE_KEY }}
           CLINDEX_URL: ${{ secrets.CLINDEX_URL }}
           CLINDEX_KEY: ${{ secrets.CLINDEX_KEY }}
           FOODAR_URL: ${{ secrets.FOODAR_URL }}
@@ -27,17 +32,36 @@ jobs:
         shell: bash
         run: |
           set -u
+
+          # Anchor the cycle on 22 October 2026 (UTC).
+          anchor="2026-10-22"
+          today="$(date -u +%F)"
+
+          if [[ "${{ github.event_name }}" == "schedule" ]]; then
+            elapsed=$(( (
+              $(date -u -d "$today" +%s) -
+              $(date -u -d "$anchor" +%s)
+            ) / 86400 ))
+
+            if (( elapsed < 0 || elapsed % 6 != 0 )); then
+              echo "Not a scheduled ping day. Skipping."
+              exit 0
+            fi
+          fi
+
           fail=0
 
-          for project in CLINDEX FOODAR KINNECT LOREBOOK QUOTE24X7; do
+          for project in \
+            ALIENBUSTER BATTLEROYALE CLINDEX FOODAR \
+            KINNECT LOREBOOK QUOTE24X7; do
+
             url_var="${project}_URL"
             key_var="${project}_KEY"
-
             url="${!url_var:-}"
             key="${!key_var:-}"
 
             if [[ -z "$url" || -z "$key" ]]; then
-              echo "$project FAILED: missing URL or key secret"
+              echo "$project FAILED: missing URL or key"
               fail=1
               continue
             fi
