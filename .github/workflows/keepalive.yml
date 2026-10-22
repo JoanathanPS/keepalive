@@ -1,0 +1,60 @@
+
+name: keepalive
+
+on:
+  schedule:
+    - cron: "0 6 */3 * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Ping Supabase projects
+        env:
+          CLINDEX_URL: ${{ secrets.CLINDEX_URL }}
+          CLINDEX_KEY: ${{ secrets.CLINDEX_KEY }}
+          FOODAR_URL: ${{ secrets.FOODAR_URL }}
+          FOODAR_KEY: ${{ secrets.FOODAR_KEY }}
+          KINNECT_URL: ${{ secrets.KINNECT_URL }}
+          KINNECT_KEY: ${{ secrets.KINNECT_KEY }}
+          LOREBOOK_URL: ${{ secrets.LOREBOOK_URL }}
+          LOREBOOK_KEY: ${{ secrets.LOREBOOK_KEY }}
+          QUOTE24X7_URL: ${{ secrets.QUOTE24X7_URL }}
+          QUOTE24X7_KEY: ${{ secrets.QUOTE24X7_KEY }}
+
+        shell: bash
+        run: |
+          set -u
+          fail=0
+
+          for project in CLINDEX FOODAR KINNECT LOREBOOK QUOTE24X7; do
+            url_var="${project}_URL"
+            key_var="${project}_KEY"
+
+            url="${!url_var:-}"
+            key="${!key_var:-}"
+
+            if [[ -z "$url" || -z "$key" ]]; then
+              echo "$project FAILED: missing URL or key secret"
+              fail=1
+              continue
+            fi
+
+            url="${url%/}"
+
+            if curl --silent --show-error --fail \
+              --connect-timeout 10 --max-time 30 \
+              "$url/rest/v1/keepalive?select=id&limit=1" \
+              -H "apikey: $key" \
+              -H "Authorization: Bearer $key" \
+              -o /dev/null; then
+              echo "$project OK"
+            else
+              echo "$project FAILED: request unsuccessful"
+              fail=1
+            fi
+          done
+
+          exit "$fail"
