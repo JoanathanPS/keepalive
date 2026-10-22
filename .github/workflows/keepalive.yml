@@ -3,7 +3,6 @@ name: keepalive
 
 on:
   schedule:
-    # Check daily; ping projects on a 6-day cycle.
     - cron: "0 6 * * *"
   workflow_dispatch:
 
@@ -22,6 +21,8 @@ jobs:
           CLINDEX_KEY: ${{ secrets.CLINDEX_KEY }}
           FOODAR_URL: ${{ secrets.FOODAR_URL }}
           FOODAR_KEY: ${{ secrets.FOODAR_KEY }}
+          FUNDMEUP_URL: ${{ secrets.FUNDMEUP_URL }}
+          FUNDMEUP_KEY: ${{ secrets.FUNDMEUP_KEY }}
           KINNECT_URL: ${{ secrets.KINNECT_URL }}
           KINNECT_KEY: ${{ secrets.KINNECT_KEY }}
           LOREBOOK_URL: ${{ secrets.LOREBOOK_URL }}
@@ -33,7 +34,6 @@ jobs:
         run: |
           set -u
 
-          # Anchor the cycle on 22 October 2026 (UTC).
           anchor="2026-10-22"
           today="$(date -u +%F)"
 
@@ -53,7 +53,7 @@ jobs:
 
           for project in \
             ALIENBUSTER BATTLEROYALE CLINDEX FOODAR \
-            KINNECT LOREBOOK QUOTE24X7; do
+            FUNDMEUP KINNECT LOREBOOK QUOTE24X7; do
 
             url_var="${project}_URL"
             key_var="${project}_KEY"
