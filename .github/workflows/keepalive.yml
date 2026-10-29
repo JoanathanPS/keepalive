@@ -1,95 +1,36 @@
 
-name: Supabase Keepalive
+name: Supabase Account Check
 
 on:
-  schedule:
-    - cron: "0 */6 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: supabase-keepalive
-  cancel-in-progress: false
-
 jobs:
-  ping:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
     steps:
-      - name: Check all Supabase databases
-        shell: bash
+      - name: Check projects accessible to token
         env:
-          ALIENBUSTER_URL: ${{ secrets.ALIENBUSTER_URL }}
-          ALIENBUSTER_KEY: ${{ secrets.ALIENBUSTER_KEY }}
-          BATTLEROYALE_URL: ${{ secrets.BATTLEROYALE_URL }}
-          BATTLEROYALE_KEY: ${{ secrets.BATTLEROYALE_KEY }}
-          CLINDEX_URL: ${{ secrets.CLINDEX_URL }}
-          CLINDEX_KEY: ${{ secrets.CLINDEX_KEY }}
-          FOODAR_URL: ${{ secrets.FOODAR_URL }}
-          FOODAR_KEY: ${{ secrets.FOODAR_KEY }}
-          FUNDMEUP_URL: ${{ secrets.FUNDMEUP_URL }}
-          FUNDMEUP_KEY: ${{ secrets.FUNDMEUP_KEY }}
-          KINNECT_URL: ${{ secrets.KINNECT_URL }}
-          KINNECT_KEY: ${{ secrets.KINNECT_KEY }}
-          LOREBOOK_URL: ${{ secrets.LOREBOOK_URL }}
-          LOREBOOK_KEY: ${{ secrets.LOREBOOK_KEY }}
-          QUOTE24X7_URL: ${{ secrets.QUOTE24X7_URL }}
-          QUOTE24X7_KEY: ${{ secrets.QUOTE24X7_KEY }}
-
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_TOKEN_ACCOUNT }}
+        shell: bash
         run: |
-          set -u
-          failed=0
+          set -euo pipefail
 
-          for project in \
-            ALIENBUSTER BATTLEROYALE CLINDEX FOODAR \
-            FUNDMEUP KINNECT LOREBOOK QUOTE24X7
-          do
-            url_var="${project}_URL"
-            key_var="${project}_KEY"
-            url="${!url_var:-}"
-            key="${!key_var:-}"
+          response=$(curl -fsS \
+            --connect-timeout 10 \
+            --max-time 30 \
+            https://api.supabase.com/v1/projects \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN")
 
-            if [[ -z "$url" || -z "$key" ]]; then
-              echo "$project FAILED: missing URL or key"
-              failed=1
-              continue
-            fi
-
-            url="${url%/}"
-            success=0
-
-            for attempt in 1 2 3; do
-              code=$(curl -sS \
-                --connect-timeout 10 \
-                --max-time 30 \
-                -o /dev/null \
-                -w "%{http_code}" \
-                "$url/rest/v1/keepalive?select=id&limit=1" \
-                -H "apikey: $key" \
-                -H "Authorization: Bearer $key" \
-                2>/dev/null) || code="000"
-
-              if [[ "$code" == "200" || "$code" == "206" ]]; then
-                echo "$project OK: HTTP $code (attempt $attempt)"
-                success=1
-                break
-              fi
-
-              echo "$project: HTTP $code (attempt $attempt)"
-              sleep 10
-            done
-
-            if [[ "$success" -ne 1 ]]; then
-              echo "$project FAILED after 3 attempts"
-              failed=1
-            fi
-          done
-
-          if [[ "$failed" -ne 0 ]]; then
-            exit 1
-          fi
-
-          echo "All eight projects responded successfully."
+          python -c '
+          import json, os
+          projects = json.loads(os.environ["PROJECTS_JSON"])
+          for p in projects:
+              print(f"{p.get(chr(110)+chr(97)+chr(109)+chr(101), chr(63))}: "
+                    f"{p.get(chr(114)+chr(101)+chr(102), chr(63))} "
+                    f"[{p.get(chr(115)+chr(116)+chr(97)+chr(116)+chr(117)+chr(115), chr(63))}]")
+          ' || true
+          echo "$response" > /tmp/projects.json
+          python -c 'import json; p=json.load(open("/tmp/projects.json")); print("Projects visible:", len(p)); [print(x.get("name"), x.get("ref"), x.get("status")) for x in p]'
