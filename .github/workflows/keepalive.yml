@@ -1,13 +1,14 @@
-
 name: Supabase Keepalive
 
+# Backup for the Cloudflare Worker in worker/. Also the alarm: a failed run emails you.
 on:
   schedule:
-    - cron: "17 */12 * * *"
+    - cron: "41 7 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: write # only for the "stay enabled" step
 
 concurrency:
   group: supabase-keepalive
@@ -17,77 +18,17 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-
     steps:
-      - name: Check all projects and query databases
+      - name: Stay enabled (GitHub disables idle schedules after 60 days)
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_TOKEN_ACCOUNT }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          python - <<'PY'
-          import json
-          import os
-          import urllib.request
-          import urllib.error
-          import sys
-
-          token = os.environ["SUPABASE_ACCESS_TOKEN"]
-          headers = {
-              "Authorization": f"Bearer {token}",
-              "Content-Type": "application/json",
-          }
-
-          def request(url, data=None):
-              req = urllib.request.Request(
-                  url, data=data, headers=headers,
-                  method="POST" if data is not None else "GET"
-              )
-              try:
-                  with urllib.request.urlopen(req, timeout=30) as r:
-                      return r.status, r.read().decode()
-              except urllib.error.HTTPError as e:
-                  return e.code, e.read().decode()
-              except Exception as e:
-                  return 0, str(e)
-
-          code, body = request("https://api.supabase.com/v1/projects")
-          if code != 200:
-              print(f"Project listing failed: HTTP {code}: {body}")
-              sys.exit(1)
-
-          projects = json.loads(body)
-          print(f"Found {len(projects)} accessible projects")
-          failures = 0
-
-          for p in projects:
-              name = p.get("name", "Unknown")
-              ref = p.get("ref", "")
-              status = p.get("status", "UNKNOWN")
-
-              if status != "ACTIVE_HEALTHY":
-                  print(f"SKIP {name}: project status {status}")
-                  failures += 1
-                  continue
-
-              payload = json.dumps({
-                  "query": "SELECT now() AS checked_at",
-                  "read_only": True
-              }).encode()
-
-              code, result = request(
-                  f"https://api.supabase.com/v1/projects/{ref}/database/query",
-                  payload
-              )
-
-              if code in (200, 201):
-                  print(f"OK {name} ({ref}): SQL HTTP {code}: {result}")
-              else:
-                  print(f"FAILED {name} ({ref}): SQL HTTP {code}: {result}")
-                  failures += 1
-
-          print(f"Finished: {len(projects)} projects, {failures} failures")
-          if failures:
-              sys.exit(1)
-          PY
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/keepalive.yml/enable"
+      - uses: actions/checkout@v7
+        if: always()
+        with:
+          persist-credentials: false
+      - name: Ping every project
+        if: always()
+        env:
+          PROJECTS: ${{ secrets.PROJECTS }}
+        run: node scripts/check.mjs
